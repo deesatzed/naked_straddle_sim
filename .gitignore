@@ -1,0 +1,37 @@
+# Environment
+.env
+.env.local
+.env.*.local
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+
+# Data/Cache
+*.db
+*.sqlite
+data/cache/
+data/weather/
+
+# Build
+dist/
+build/
+*.egg-info/
+
+# Logs
+*.log
+logs/
+
+# Testing
+.pytest_cache/
+htmlcov/
+.coverage
+
+# OS
+Thumbs.db

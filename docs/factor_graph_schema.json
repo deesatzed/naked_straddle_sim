@@ -1,0 +1,483 @@
+{
+  "$schema": "nakedstraddle/factor_graph/v1",
+  "description": "Factor Graph Schema — Bayesian Influence Network for distribution estimation",
+
+  "asset": {
+    "name": "Lowe's Companies, Inc.",
+    "ticker": "LOW",
+    "exchange": "NYSE",
+    "sector": "consumer_discretionary",
+    "subsector": "home_improvement_retail",
+    "generated_at": "2026-04-09T00:00:00Z",
+    "generated_by": "openai/gpt-5.4-nano",
+    "confidence_in_graph": 0.72,
+    "notes": "AI-generated factor graph. Baseline numbers from financial data APIs. Adjustments and structure from AI research."
+  },
+
+  "time_horizon": {
+    "target_date": "2026-05-16",
+    "days_to_expiry": 37,
+    "horizon_type": "options_expiry"
+  },
+
+  "tiers": {
+    "description": "Influence distance from price. Tertiary -> Secondary -> Primary -> Price. Black swan can bypass. Latent modulates everything.",
+
+    "latent": {
+      "description": "Unobservable regime states that modulate ALL other distributions. Fed to ace_core regime detector.",
+      "nodes": [
+        {
+          "id": "market_regime",
+          "name": "Market Regime",
+          "distribution": "hidden_markov",
+          "states": ["risk_on", "neutral", "risk_off", "crisis"],
+          "current_state_estimate": "neutral",
+          "transition_uncertainty": 0.3,
+          "data_source": "derived_from_vix_credit_spreads_momentum",
+          "ace_role": "regime_detector_input"
+        },
+        {
+          "id": "liquidity_regime",
+          "name": "Liquidity Regime",
+          "distribution": "markov_state",
+          "states": ["abundant", "normal", "tight", "frozen"],
+          "current_state_estimate": "normal",
+          "transition_uncertainty": 0.2,
+          "data_source": "derived_from_bid_ask_spreads_volume",
+          "ace_role": "regime_detector_input"
+        },
+        {
+          "id": "vol_regime",
+          "name": "Volatility Regime",
+          "distribution": "hidden_markov",
+          "states": ["compressed", "normal", "elevated", "crisis"],
+          "current_state_estimate": "normal",
+          "transition_uncertainty": 0.25,
+          "data_source": "derived_from_vix_rv_iv_spread",
+          "ace_role": "regime_detector_input"
+        },
+        {
+          "id": "sentiment_regime",
+          "name": "Market Sentiment",
+          "distribution": "normal",
+          "mean": 0.0,
+          "range": [-1.0, 1.0],
+          "data_source": "derived_from_put_call_ratio_fear_greed",
+          "ace_role": "regime_detector_input"
+        }
+      ]
+    },
+
+    "tertiary": {
+      "description": "Background macro/global conditions. Propagate through secondary factors.",
+      "nodes": [
+        {
+          "id": "gdp_growth",
+          "name": "GDP Growth (annualized)",
+          "distribution": "normal",
+          "mean": 0.02,
+          "range": [-0.03, 0.05],
+          "data_source": "FRED:GDP",
+          "propagates_to": ["consumer_confidence", "unemployment", "disposable_income_growth"]
+        },
+        {
+          "id": "fed_funds_rate",
+          "name": "Federal Funds Rate",
+          "distribution": "normal",
+          "mean": 0.045,
+          "range": [0.03, 0.06],
+          "data_source": "FRED:FEDFUNDS",
+          "propagates_to": ["ten_year_yield", "mortgage_rate", "credit_availability"]
+        },
+        {
+          "id": "inflation_cpi",
+          "name": "CPI Inflation",
+          "distribution": "normal",
+          "mean": 0.025,
+          "range": [0.0, 0.08],
+          "data_source": "FRED:CPIAUCSL",
+          "propagates_to": ["consumer_confidence", "disposable_income_growth", "supplier_cost_inflation"]
+        },
+        {
+          "id": "unemployment",
+          "name": "Unemployment Rate",
+          "distribution": "normal",
+          "mean": 0.04,
+          "range": [0.03, 0.10],
+          "data_source": "FRED:UNRATE",
+          "propagates_to": ["consumer_confidence", "housing_starts", "disposable_income_growth"]
+        },
+        {
+          "id": "ten_year_yield",
+          "name": "10-Year Treasury Yield",
+          "distribution": "normal",
+          "mean": 0.04,
+          "range": [0.02, 0.06],
+          "data_source": "FRED:DGS10",
+          "depends_on": [
+            {"node": "fed_funds_rate", "sensitivity": 0.7},
+            {"node": "inflation_cpi", "sensitivity": 0.4}
+          ],
+          "propagates_to": ["mortgage_rate"]
+        },
+        {
+          "id": "mortgage_rate",
+          "name": "30-Year Mortgage Rate",
+          "distribution": "normal",
+          "mean": 0.065,
+          "range": [0.04, 0.09],
+          "data_source": "FRED:MORTGAGE30US",
+          "depends_on": [
+            {"node": "ten_year_yield", "sensitivity": 0.85},
+            {"node": "credit_availability", "sensitivity": 0.3}
+          ],
+          "propagates_to": ["existing_home_sales", "housing_starts"]
+        }
+      ]
+    },
+
+    "secondary": {
+      "description": "Sector/industry factors that drive primary P&L drivers.",
+      "nodes": [
+        {
+          "id": "consumer_confidence",
+          "name": "Consumer Confidence Index",
+          "distribution": "normal",
+          "mean": 100,
+          "range": [60, 130],
+          "data_source": "FRED:UMCSENT",
+          "depends_on": [
+            {"node": "gdp_growth", "sensitivity": 0.5},
+            {"node": "unemployment", "sensitivity": -0.6},
+            {"node": "inflation_cpi", "sensitivity": -0.3}
+          ],
+          "propagates_to": ["diy_mix", "remodeling_spend_growth", "same_store_sales"]
+        },
+        {
+          "id": "disposable_income_growth",
+          "name": "Real Disposable Income Growth",
+          "distribution": "normal",
+          "mean": 0.03,
+          "range": [-0.05, 0.08],
+          "data_source": "FRED:DSPIC96",
+          "depends_on": [
+            {"node": "gdp_growth", "sensitivity": 0.6},
+            {"node": "unemployment", "sensitivity": -0.5},
+            {"node": "inflation_cpi", "sensitivity": -0.4}
+          ],
+          "propagates_to": ["same_store_sales", "remodeling_spend_growth"]
+        },
+        {
+          "id": "credit_availability",
+          "name": "Credit Availability Index",
+          "distribution": "beta",
+          "mean": 0.5,
+          "range": [0, 1],
+          "data_source": "FRED:DRTSCLCC",
+          "depends_on": [
+            {"node": "fed_funds_rate", "sensitivity": -0.4}
+          ],
+          "propagates_to": ["housing_starts", "existing_home_sales"]
+        },
+        {
+          "id": "housing_starts",
+          "name": "Housing Starts (millions, annualized)",
+          "distribution": "normal",
+          "mean": 1.3,
+          "range": [0.8, 1.8],
+          "data_source": "FRED:HOUST",
+          "depends_on": [
+            {"node": "mortgage_rate", "sensitivity": -0.6},
+            {"node": "unemployment", "sensitivity": -0.3},
+            {"node": "credit_availability", "sensitivity": 0.4}
+          ],
+          "propagates_to": ["remodeling_spend_growth", "revenue_growth"]
+        },
+        {
+          "id": "existing_home_sales",
+          "name": "Existing Home Sales (millions, annualized)",
+          "distribution": "normal",
+          "mean": 4.5,
+          "range": [3, 6],
+          "data_source": "FRED:EXHOSLUSM495S",
+          "depends_on": [
+            {"node": "mortgage_rate", "sensitivity": -0.7},
+            {"node": "consumer_confidence", "sensitivity": 0.3},
+            {"node": "credit_availability", "sensitivity": 0.4}
+          ],
+          "propagates_to": ["remodeling_spend_growth"]
+        },
+        {
+          "id": "home_price_growth",
+          "name": "Home Price Growth YoY",
+          "distribution": "normal",
+          "mean": 0.03,
+          "range": [-0.10, 0.12],
+          "data_source": "FRED:CSUSHPINSA",
+          "depends_on": [
+            {"node": "existing_home_sales", "sensitivity": 0.4},
+            {"node": "housing_starts", "sensitivity": -0.2}
+          ],
+          "propagates_to": ["remodeling_spend_growth", "consumer_confidence"]
+        },
+        {
+          "id": "remodeling_spend_growth",
+          "name": "Remodeling Spend Growth YoY",
+          "distribution": "normal",
+          "mean": 0.04,
+          "range": [-0.08, 0.10],
+          "data_source": "JCHS_LIRA",
+          "depends_on": [
+            {"node": "existing_home_sales", "sensitivity": 0.5},
+            {"node": "home_price_growth", "sensitivity": 0.3},
+            {"node": "consumer_confidence", "sensitivity": 0.3},
+            {"node": "housing_starts", "sensitivity": 0.2}
+          ],
+          "propagates_to": ["same_store_sales", "revenue_growth"]
+        },
+        {
+          "id": "diy_mix",
+          "name": "DIY vs Pro Customer Mix (DIY share)",
+          "distribution": "beta",
+          "mean": 0.6,
+          "range": [0.5, 0.7],
+          "depends_on": [
+            {"node": "consumer_confidence", "sensitivity": 0.3},
+            {"node": "disposable_income_growth", "sensitivity": 0.2}
+          ],
+          "propagates_to": ["gross_margin", "same_store_sales"]
+        },
+        {
+          "id": "supplier_cost_inflation",
+          "name": "Supplier/Input Cost Inflation",
+          "distribution": "normal",
+          "mean": 0.035,
+          "range": [-0.03, 0.10],
+          "depends_on": [
+            {"node": "inflation_cpi", "sensitivity": 0.6}
+          ],
+          "propagates_to": ["gross_margin", "pricing_pressure"]
+        },
+        {
+          "id": "pricing_pressure",
+          "name": "Competitive Pricing Pressure",
+          "distribution": "beta",
+          "mean": 0.5,
+          "range": [0, 1],
+          "depends_on": [
+            {"node": "supplier_cost_inflation", "sensitivity": 0.4}
+          ],
+          "propagates_to": ["gross_margin", "same_store_sales"]
+        }
+      ]
+    },
+
+    "primary": {
+      "description": "Direct P&L drivers that map to stock price. These produce the final distribution.",
+      "nodes": [
+        {
+          "id": "same_store_sales",
+          "name": "Same-Store Sales Growth",
+          "distribution": "normal",
+          "mean": 0.025,
+          "range": [-0.08, 0.10],
+          "depends_on": [
+            {"node": "consumer_confidence", "sensitivity": 0.3},
+            {"node": "remodeling_spend_growth", "sensitivity": 0.5},
+            {"node": "diy_mix", "sensitivity": 0.2},
+            {"node": "pricing_pressure", "sensitivity": -0.3},
+            {"node": "disposable_income_growth", "sensitivity": 0.3}
+          ],
+          "propagates_to": ["revenue_growth"]
+        },
+        {
+          "id": "revenue_growth",
+          "name": "Revenue Growth YoY",
+          "distribution": "normal",
+          "mean": 0.045,
+          "range": [-0.10, 0.15],
+          "depends_on": [
+            {"node": "same_store_sales", "sensitivity": 0.8},
+            {"node": "remodeling_spend_growth", "sensitivity": 0.3},
+            {"node": "housing_starts", "sensitivity": 0.2}
+          ],
+          "propagates_to": ["eps_growth"]
+        },
+        {
+          "id": "gross_margin",
+          "name": "Gross Margin",
+          "distribution": "normal",
+          "mean": 0.33,
+          "range": [0.28, 0.38],
+          "depends_on": [
+            {"node": "supplier_cost_inflation", "sensitivity": -0.5},
+            {"node": "pricing_pressure", "sensitivity": -0.3},
+            {"node": "diy_mix", "sensitivity": 0.2}
+          ],
+          "propagates_to": ["operating_margin", "eps_growth"]
+        },
+        {
+          "id": "operating_margin",
+          "name": "Operating Margin",
+          "distribution": "normal",
+          "mean": 0.13,
+          "range": [0.08, 0.18],
+          "depends_on": [
+            {"node": "gross_margin", "sensitivity": 0.7},
+            {"node": "cost_discipline", "sensitivity": 0.3}
+          ],
+          "propagates_to": ["eps_growth"]
+        },
+        {
+          "id": "eps_growth",
+          "name": "EPS Growth",
+          "distribution": "lognormal",
+          "mean": 0.08,
+          "range": [-0.15, 0.25],
+          "depends_on": [
+            {"node": "revenue_growth", "sensitivity": 0.5},
+            {"node": "operating_margin", "sensitivity": 0.4},
+            {"node": "gross_margin", "sensitivity": 0.3},
+            {"node": "buyback_intensity", "sensitivity": 0.15}
+          ],
+          "propagates_to": ["_price_distribution"]
+        },
+        {
+          "id": "buyback_intensity",
+          "name": "Share Buyback Intensity",
+          "distribution": "normal",
+          "mean": 0.05,
+          "range": [0, 0.10],
+          "depends_on": [
+            {"node": "free_cash_flow", "sensitivity": 0.5}
+          ],
+          "propagates_to": ["eps_growth"]
+        },
+        {
+          "id": "free_cash_flow",
+          "name": "Free Cash Flow (billions)",
+          "distribution": "lognormal",
+          "mean": 9,
+          "range": [5, 14],
+          "depends_on": [
+            {"node": "revenue_growth", "sensitivity": 0.4},
+            {"node": "operating_margin", "sensitivity": 0.5}
+          ],
+          "propagates_to": ["buyback_intensity"]
+        },
+        {
+          "id": "cost_discipline",
+          "name": "Cost Discipline Score",
+          "distribution": "beta",
+          "mean": 0.75,
+          "range": [0, 1],
+          "propagates_to": ["operating_margin"]
+        }
+      ]
+    },
+
+    "black_swan": {
+      "description": "Binary/power-law events that can bypass normal propagation and shock the entire graph. Fed to risk-of-ruin governor.",
+      "nodes": [
+        {
+          "id": "housing_crash",
+          "name": "Housing Market Crash (>20% decline)",
+          "distribution": "bernoulli",
+          "probability": 0.03,
+          "impact_if_true": {
+            "shocked_nodes": ["home_price_growth", "existing_home_sales", "housing_starts", "consumer_confidence"],
+            "severity_distribution": "uniform",
+            "severity_range": [-0.4, -0.15],
+            "description": "Cascading housing collapse affecting all housing-related factors"
+          },
+          "ace_role": "risk_governor_input"
+        },
+        {
+          "id": "credit_crisis",
+          "name": "Credit/Banking Crisis",
+          "distribution": "bernoulli",
+          "probability": 0.02,
+          "impact_if_true": {
+            "shocked_nodes": ["credit_availability", "consumer_confidence", "gdp_growth"],
+            "severity_distribution": "uniform",
+            "severity_range": [-0.5, -0.2],
+            "description": "Credit freeze affecting consumer and business lending"
+          },
+          "ace_role": "risk_governor_input"
+        },
+        {
+          "id": "tariff_escalation",
+          "name": "Major Tariff Escalation (lumber, materials)",
+          "distribution": "bernoulli",
+          "probability": 0.15,
+          "impact_if_true": {
+            "shocked_nodes": ["supplier_cost_inflation", "gross_margin", "housing_starts"],
+            "severity_distribution": "normal",
+            "severity_range": [-0.15, -0.03],
+            "description": "Tariffs on building materials squeeze margins and slow construction"
+          },
+          "ace_role": "risk_governor_input"
+        },
+        {
+          "id": "pandemic_resurgence",
+          "name": "Pandemic/Public Health Emergency",
+          "distribution": "power_law",
+          "probability": 0.02,
+          "impact_if_true": {
+            "shocked_nodes": ["gdp_growth", "consumer_confidence", "unemployment"],
+            "severity_distribution": "pareto",
+            "description": "Broad economic shock with fat-tailed severity"
+          },
+          "ace_role": "risk_governor_input"
+        },
+        {
+          "id": "cyberattack_lowes",
+          "name": "Major Cyberattack on Lowe's",
+          "distribution": "bernoulli",
+          "probability": 0.04,
+          "impact_if_true": {
+            "shocked_nodes": ["revenue_growth", "operating_margin", "cost_discipline"],
+            "severity_distribution": "lognormal",
+            "severity_range": [-0.20, -0.05],
+            "description": "Company-specific operational disruption"
+          },
+          "ace_role": "risk_governor_input"
+        }
+      ]
+    }
+  },
+
+  "propagation_rules": {
+    "description": "How factor influences flow through the graph",
+
+    "sensitivity_interpretation": "Linear influence coefficient. Positive = same direction, negative = inverse. Magnitude = strength of influence (0-1 scale).",
+
+    "conditional_on_regime": {
+      "description": "Sensitivities can be modulated by latent regime state",
+      "example": "In crisis regime, housing_crash sensitivity to mortgage_rate increases from 0.6 to 0.9"
+    },
+
+    "black_swan_override": {
+      "description": "When a black swan event fires (bernoulli = 1), it overrides normal propagation for shocked_nodes. The severity is drawn from the impact distribution and REPLACES the normal factor value.",
+      "priority": "black_swan > normal_propagation"
+    },
+
+    "simulation_method": "monte_carlo",
+    "n_simulations": 10000,
+    "seed": null
+  },
+
+  "output_target": {
+    "description": "What the factor graph ultimately produces",
+    "target": "price_return_distribution",
+    "horizon": "time_horizon.days_to_expiry",
+    "output_format": {
+      "quantiles": [0.01, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99],
+      "tail_probabilities": "P(return < -X%) for X in [5, 10, 15, 20, 30]",
+      "expected_move": "1-sigma expected absolute move",
+      "skew": "distribution skewness",
+      "kurtosis": "distribution kurtosis (fat tails indicator)",
+      "confidence_in_distribution": "0-1 score based on factor graph quality + regime stability"
+    }
+  }
+}
